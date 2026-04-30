@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="斷面拍攝">
+<title>捲料斷面拍攝</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0a0a0a;
+    --surface: #141414;
+    --surface2: #1e1e1e;
+    --border: rgba(255,255,255,0.1);
+    --text: #f0f0f0;
+    --text2: #888;
+    --gold: #FFD700;
+    --green: #00e676;
+    --red: #ff5252;
+    --amber: #FFA726;
+  }
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, 'Helvetica Neue', sans-serif;
+    overflow-x: hidden;
+  }
+  body { padding-bottom: env(safe-area-inset-bottom); }
+
+  #app { max-width: 430px; margin: 0 auto; padding: 12px 12px 24px; }
+
+  /* Header */
+  .hdr { display: flex; align-items: center; justify-content: space-between; padding: 10px 0 12px; }
+  .hdr-title { font-size: 16px; font-weight: 600; letter-spacing: 0.04em; }
+  .hdr-sub { font-size: 11px; color: var(--text2); margin-top: 2px; }
+  .hdr-badge { font-size: 10px; background: var(--surface2); border: 0.5px solid var(--border); color: var(--text2); padding: 4px 8px; border-radius: 20px; }
+
+  /* Camera */
+  .cam-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1/1;
+    background: #050505;
+    border-radius: 16px;
+    overflow: hidden;
+    border: 0.5px solid var(--border);
+  }
+  #video { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  /* Overlay */
+  .overlay { position: absolute; inset: 0; pointer-events: none; }
+  .scan-line {
+    position: absolute; left: 0; right: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255,215,0,0.6), transparent);
+    animation: scan 3s ease-in-out infinite;
+  }
+  @keyframes scan { 0%,100%{top:15%} 50%{top:85%} }
+
+  .reticle {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 72%; height: 72%;
+  }
+  .reticle-border {
+    position: absolute; inset: 0;
+    border: 1px solid rgba(255,215,0,0.5);
+    border-radius: 4px;
+  }
+  .c { position: absolute; width: 18px; height: 18px; }
+  .c.tl { top: -1px; left: -1px; border-top: 2.5px solid var(--gold); border-left: 2.5px solid var(--gold); border-radius: 3px 0 0 0; }
+  .c.tr { top: -1px; right: -1px; border-top: 2.5px solid var(--gold); border-right: 2.5px solid var(--gold); border-radius: 0 3px 0 0; }
+  .c.bl { bottom: -1px; left: -1px; border-bottom: 2.5px solid var(--gold); border-left: 2.5px solid var(--gold); border-radius: 0 0 0 3px; }
+  .c.br { bottom: -1px; right: -1px; border-bottom: 2.5px solid var(--gold); border-right: 2.5px solid var(--gold); border-radius: 0 0 3px 0; }
+  .ch { position: absolute; top: 50%; left: 8%; right: 8%; height: 0.5px; background: rgba(255,215,0,0.3); }
+  .cv { position: absolute; left: 50%; top: 8%; bottom: 8%; width: 0.5px; background: rgba(255,215,0,0.3); }
+  .dot { position: absolute; top: 50%; left: 50%; width: 5px; height: 5px; background: var(--gold); border-radius: 50%; transform: translate(-50%,-50%); opacity: 0.8; }
+
+  .inner-rect {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 22%; height: 22%;
+    border: 1px solid rgba(255,215,0,0.6);
+    border-radius: 2px;
+  }
+
+  .badge-tl { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,0.7); color: var(--gold); font-size: 11px; font-weight: 600; padding: 4px 9px; border-radius: 6px; letter-spacing: 0.03em; }
+  .badge-tr {
+    position: absolute; top: 10px; right: 10px;
+    font-size: 11px; font-weight: 600; padding: 4px 9px; border-radius: 6px;
+  }
+  .badge-tr.ready { background: rgba(0,230,118,0.2); color: var(--green); border: 0.5px solid rgba(0,230,118,0.3); }
+  .badge-tr.waiting { background: rgba(0,0,0,0.7); color: var(--amber); }
+  .badge-tr.error { background: rgba(255,82,82,0.2); color: var(--red); border: 0.5px solid rgba(255,82,82,0.3); }
+
+  .badge-bl { position: absolute; bottom: 10px; left: 10px; background: rgba(0,0,0,0.6); color: var(--text2); font-size: 10px; padding: 3px 7px; border-radius: 4px; }
+
+  /* Guide box */
+  .guide {
+    margin-top: 10px; padding: 10px 13px;
+    background: var(--surface); border-radius: 10px;
+    border: 0.5px solid var(--border);
+  }
+  .guide p { font-size: 12px; color: var(--text2); line-height: 1.6; }
+  .guide strong { color: var(--gold); }
+
+  /* Controls */
+  .ctrl-box {
+    margin-top: 8px; padding: 10px 13px;
+    background: var(--surface); border-radius: 10px;
+    border: 0.5px solid var(--border);
+  }
+  .ctrl-row { display: flex; align-items: center; gap: 10px; }
+  .ctrl-row + .ctrl-row { margin-top: 8px; }
+  .ctrl-label { font-size: 12px; color: var(--text2); min-width: 54px; }
+  .ctrl-row input[type=range] {
+    flex: 1; -webkit-appearance: none; appearance: none;
+    height: 3px; background: var(--surface2); border-radius: 2px; outline: none;
+  }
+  .ctrl-row input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 18px; height: 18px;
+    background: var(--gold); border-radius: 50%; cursor: pointer;
+  }
+  .ctrl-val { font-size: 12px; font-weight: 600; color: var(--text); min-width: 34px; text-align: right; }
+
+  /* Buttons */
+  .btn-row { display: flex; gap: 8px; margin-top: 10px; }
+  .btn-shutter {
+    flex: 2; padding: 15px 10px;
+    background: var(--gold); color: #000;
+    border: none; border-radius: 12px;
+    font-size: 15px; font-weight: 700;
+    cursor: pointer; letter-spacing: 0.03em;
+    transition: transform 0.1s, opacity 0.1s;
+  }
+  .btn-shutter:active { transform: scale(0.96); opacity: 0.85; }
+  .btn-shutter:disabled { background: var(--surface2); color: var(--text2); cursor: not-allowed; }
+  .btn-sm {
+    flex: 1; padding: 15px 6px;
+    background: var(--surface); color: var(--text2);
+    border: 0.5px solid var(--border); border-radius: 12px;
+    font-size: 12px; cursor: pointer;
+    transition: transform 0.1s;
+  }
+  .btn-sm:active { transform: scale(0.96); }
+
+  /* Results */
+  .result-sec { margin-top: 14px; }
+  .tab-row { display: flex; gap: 4px; margin-bottom: 8px; }
+  .tab {
+    flex: 1; padding: 8px;
+    background: transparent; color: var(--text2);
+    border: 0.5px solid var(--border); border-radius: 8px;
+    font-size: 12px; cursor: pointer;
+  }
+  .tab.on { background: var(--surface2); color: var(--text); border-color: rgba(255,255,255,0.2); font-weight: 600; }
+
+  .img-wrap { position: relative; border-radius: 12px; overflow: hidden; background: #050505; border: 0.5px solid var(--border); }
+  .img-wrap img { width: 100%; display: block; }
+  .img-label { position: absolute; bottom: 8px; left: 8px; background: rgba(0,0,0,0.7); color: #fff; font-size: 10px; padding: 3px 8px; border-radius: 4px; }
+
+  .meta-row { display: flex; gap: 6px; margin-top: 8px; }
+  .meta-card { flex: 1; padding: 9px 10px; background: var(--surface); border-radius: 9px; border: 0.5px solid var(--border); }
+  .mk { font-size: 10px; color: var(--text2); }
+  .mv { font-size: 13px; font-weight: 600; color: var(--text); margin-top: 3px; }
+
+  .btn-dl {
+    width: 100%; margin-top: 8px; padding: 13px;
+    background: var(--surface); color: var(--text);
+    border: 0.5px solid var(--border); border-radius: 12px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    transition: transform 0.1s;
+  }
+  .btn-dl:active { transform: scale(0.98); }
+
+  .gallery { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; padding-bottom: 4px; }
+  .gallery::-webkit-scrollbar { display: none; }
+  .gthumb { width: 58px; height: 58px; border-radius: 8px; object-fit: cover; border: 1.5px solid transparent; cursor: pointer; flex-shrink: 0; }
+  .gthumb.sel { border-color: var(--gold); }
+
+  canvas { display: none; }
+
+  /* Flash effect */
+  .flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 999; transition: opacity 0.05s; }
+  .flash.go { opacity: 0.9; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="hdr">
+    <div>
+      <div class="hdr-title">捲料斷面拍攝</div>
+      <div class="hdr-sub">自動裁切放大 — 分條截面記錄</div>
+    </div>
+    <div class="hdr-badge">東立材料</div>
+  </div>
+
+  <div class="cam-wrap" id="camWrap">
+    <video id="video" autoplay playsinline muted></video>
+    <div class="overlay">
+      <div class="scan-line"></div>
+      <div class="reticle">
+        <div class="reticle-border"></div>
+        <div class="c tl"></div><div class="c tr"></div>
+        <div class="c bl"></div><div class="c br"></div>
+        <div class="ch"></div><div class="cv"></div>
+        <div class="dot"></div>
+      </div>
+      <div class="inner-rect"></div>
+    </div>
+    <div class="badge-tl" id="zoomBadge">10× 指引</div>
+    <div class="badge-tr waiting" id="statusBadge">等待相機</div>
+    <div class="badge-bl" id="resBadge">—</div>
+  </div>
+
+  <div class="guide">
+    <p>請在 iPhone <strong>相機 App</strong> 先調至 <strong>10×</strong>，再回此頁拍照。將捲料斷面對準黃色框中心。</p>
+  </div>
+
+  <div class="ctrl-box">
+    <div class="ctrl-row">
+      <span class="ctrl-label">裁切比例</span>
+      <input type="range" id="cropSlider" min="10" max="80" value="40" step="5">
+      <span class="ctrl-val" id="cropVal">40%</span>
+    </div>
+    <div class="ctrl-row">
+      <span class="ctrl-label">畫質</span>
+      <input type="range" id="qualSlider" min="60" max="100" value="92" step="2">
+      <span class="ctrl-val" id="qualVal">92</span>
+    </div>
+  </div>
+
+  <div class="btn-row">
+    <button class="btn-shutter" id="btnCapture" disabled>拍照</button>
+    <button class="btn-sm" id="btnCam">切換<br>鏡頭</button>
+    <button class="btn-sm" id="btnReset">清除<br>記錄</button>
+  </div>
+
+  <div class="result-sec" id="resultSec" style="display:none;">
+    <div class="tab-row">
+      <button class="tab" id="tabOrig" onclick="showTab('orig')">原始照片</button>
+      <button class="tab on" id="tabCrop" onclick="showTab('crop')">裁切放大</button>
+    </div>
+    <div class="img-wrap">
+      <img id="resultImg" src="" alt="拍攝結果">
+      <div class="img-label" id="imgLabel">裁切放大</div>
+    </div>
+    <div class="meta-row">
+      <div class="meta-card"><div class="mk">原始解析度</div><div class="mv" id="metaRes">—</div></div>
+      <div class="meta-card"><div class="mk">裁切尺寸</div><div class="mv" id="metaCrop">—</div></div>
+      <div class="meta-card"><div class="mk">時間</div><div class="mv" id="metaTime">—</div></div>
+    </div>
+    <button class="btn-dl" id="btnDl">⬇ 儲存目前圖片</button>
+  </div>
+
+  <div class="gallery" id="gallery"></div>
+</div>
+
+<div class="flash" id="flash"></div>
+<canvas id="canvas"></canvas>
+
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const btnCapture = document.getElementById('btnCapture');
+const btnCam = document.getElementById('btnCam');
+const btnReset = document.getElementById('btnReset');
+const btnDl = document.getElementById('btnDl');
+const statusBadge = document.getElementById('statusBadge');
+const zoomBadge = document.getElementById('zoomBadge');
+const resBadge = document.getElementById('resBadge');
+const resultSec = document.getElementById('resultSec');
+const resultImg = document.getElementById('resultImg');
+const imgLabel = document.getElementById('imgLabel');
+const gallery = document.getElementById('gallery');
+const flash = document.getElementById('flash');
+
+let stream = null;
+let facingMode = 'environment';
+let photos = [];
+let currentOrig = null;
+let currentCrop = null;
+let activeTab = 'crop';
+let cropRatio = 0.4;
+let quality = 0.92;
+
+document.getElementById('cropSlider').addEventListener('input', e => {
+  cropRatio = parseInt(e.target.value) / 100;
+  document.getElementById('cropVal').textContent = e.target.value + '%';
+});
+document.getElementById('qualSlider').addEventListener('input', e => {
+  quality = parseInt(e.target.value) / 100;
+  document.getElementById('qualVal').textContent = e.target.value;
+});
+
+async function startCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  statusBadge.textContent = '啟動中…';
+  statusBadge.className = 'badge-tr waiting';
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: facingMode },
+        width: { ideal: 4032 },
+        height: { ideal: 3024 }
+      },
+      audio: false
+    });
+    video.srcObject = stream;
+    video.onloadedmetadata = () => {
+      video.play();
+      btnCapture.disabled = false;
+      statusBadge.textContent = '就緒';
+      statusBadge.className = 'badge-tr ready';
+      const s = stream.getVideoTracks()[0].getSettings();
+      resBadge.textContent = (s.width || '?') + ' × ' + (s.height || '?');
+    };
+  } catch(e) {
+    statusBadge.textContent = '相機錯誤';
+    statusBadge.className = 'badge-tr error';
+  }
+}
+
+function doFlash() {
+  flash.classList.add('go');
+  setTimeout(() => flash.classList.remove('go'), 120);
+}
+
+function cropCenter(url, ratio, q) {
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => {
+      const cw = Math.round(img.width * ratio);
+      const ch = Math.round(img.height * ratio);
+      const cx = Math.round((img.width - cw) / 2);
+      const cy = Math.round((img.height - ch) / 2);
+      canvas.width = cw; canvas.height = ch;
+      canvas.getContext('2d').drawImage(img, cx, cy, cw, ch, 0, 0, cw, ch);
+      res({ url: canvas.toDataURL('image/jpeg', q), w: cw, h: ch });
+    };
+    img.src = url;
+  });
+}
+
+btnCapture.addEventListener('click', async () => {
+  doFlash();
+  const vw = video.videoWidth, vh = video.videoHeight;
+  canvas.width = vw; canvas.height = vh;
+  canvas.getContext('2d').drawImage(video, 0, 0, vw, vh);
+  const origUrl = canvas.toDataURL('image/jpeg', quality);
+  const now = new Date();
+  const t = now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0') + ':' + now.getSeconds().toString().padStart(2,'0');
+  const cropResult = await cropCenter(origUrl, cropRatio, quality);
+
+  currentOrig = origUrl;
+  currentCrop = cropResult.url;
+  photos.unshift({ orig: origUrl, crop: cropResult.url, time: t, ow: vw, oh: vh, cw: cropResult.w, ch: cropResult.h });
+  if (photos.length > 20) photos.pop();
+
+  document.getElementById('metaRes').textContent = vw + '×' + vh;
+  document.getElementById('metaCrop').textContent = cropResult.w + '×' + cropResult.h;
+  document.getElementById('metaTime').textContent = t;
+
+  resultSec.style.display = 'block';
+  showTab('crop');
+  renderGallery();
+});
+
+function showTab(tab) {
+  activeTab = tab;
+  document.getElementById('tabOrig').className = 'tab' + (tab === 'orig' ? ' on' : '');
+  document.getElementById('tabCrop').className = 'tab' + (tab === 'crop' ? ' on' : '');
+  resultImg.src = tab === 'orig' ? currentOrig : currentCrop;
+  imgLabel.textContent = tab === 'orig' ? '原始照片' : '裁切放大（中央 ' + document.getElementById('cropSlider').value + '%）';
+}
+window.showTab = showTab;
+
+function renderGallery() {
+  gallery.innerHTML = '';
+  photos.forEach((p, i) => {
+    const img = document.createElement('img');
+    img.className = 'gthumb' + (i === 0 ? ' sel' : '');
+    img.src = p.crop;
+    img.onclick = () => {
+      currentOrig = p.orig; currentCrop = p.crop;
+      document.getElementById('metaRes').textContent = p.ow + '×' + p.oh;
+      document.getElementById('metaCrop').textContent = p.cw + '×' + p.ch;
+      document.getElementById('metaTime').textContent = p.time;
+      document.querySelectorAll('.gthumb').forEach((t,j) => t.className = 'gthumb' + (j===i?' sel':''));
+      showTab(activeTab);
+    };
+    gallery.appendChild(img);
+  });
+}
+
+btnDl.addEventListener('click', () => {
+  const url = activeTab === 'crop' ? currentCrop : currentOrig;
+  const suffix = activeTab === 'crop' ? '_crop' : '_orig';
+  const now = new Date();
+  const fname = 'slitting_' + now.getFullYear() + ('0'+(now.getMonth()+1)).slice(-2) + ('0'+now.getDate()).slice(-2) + '_' + ('0'+now.getHours()).slice(-2) + ('0'+now.getMinutes()).slice(-2) + suffix + '.jpg';
+  const a = document.createElement('a');
+  a.href = url; a.download = fname; a.click();
+});
+
+btnCam.addEventListener('click', () => {
+  facingMode = facingMode === 'environment' ? 'user' : 'environment';
+  startCamera();
+});
+
+btnReset.addEventListener('click', () => {
+  if (!confirm('確定清除所有記錄？')) return;
+  photos = []; currentOrig = null; currentCrop = null;
+  resultSec.style.display = 'none';
+  gallery.innerHTML = '';
+});
+
+startCamera();
+</script>
+</body>
+</html>
